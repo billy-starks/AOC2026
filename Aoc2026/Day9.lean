@@ -284,6 +284,11 @@ L...#...-.
 #eval do
   let board ← largerTest.toBoard
   let board ← board.addTraceMax
+  pure board
+
+#eval do
+  let board ← largerTest.toBoard
+  let board ← board.addTraceMax
   pure board.allMicroseconds
 
 def day9p1 (filename : String) : IO Nat := do
@@ -294,4 +299,4 @@ def day9p1 (filename : String) : IO Nat := do
     pure board.allMicroseconds
   IO.ofExcept eBoard
 
-#eval day9pi "input/day9.txt"
+#eval day9p1 "input/day9.txt"

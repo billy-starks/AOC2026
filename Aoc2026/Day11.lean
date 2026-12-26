@@ -1,14 +1,18 @@
 import Aoc2026.Util
+import Std.Data.HashSet.Basic
+
+open Std
 
 inductive Assembly where
   | AccAdd (x : Int)
   | AccConvult (x : Int)
   | IfLessThan (x : Int) (a : Assembly)
   | IfGreaterThan (x : Int) (a : Assembly)
-  deriving Repr
+  deriving Repr, BEq, Hashable
 
 structure Accumulator where
   acc : Int
+  deriving Repr
 
 def Accumulator.new (seed : Int) :=
   Accumulator.mk seed
@@ -83,3 +87,75 @@ def day11p1 (filename : String) : IO Int := do
   pure (acc.acc)
 
 #eval day11p1 "input/day11.txt"
+
+
+structure ReverseAccumulator (α : Type u) [BEq α] [Hashable α]  where
+  acc : HashSet α
+  cache: HashMap (α × Assembly) (HashSet α)
+  deriving Repr
+
+def ReverseAccumulator.new (seed : Int) :=
+  ReverseAccumulator.mk (HashSet.ofList [seed]) ∅
+
+def ReverseAccumulator.andThen
+{α: Type u} [BEq α] [Hashable α]
+(r : ReverseAccumulator α) (f : α -> HashSet α ) (inst : Assembly)
+: ReverseAccumulator α :=
+  let results : List (HashSet α) := r.acc.toList.map fun e =>
+    let cacheKey := (e, inst)
+    if h: r.cache.contains cacheKey then r.cache[cacheKey] else f e
+  let cacheUpdate := r.acc.toList.zip results
+  let cacheUpdate := HashMap.ofList $ cacheUpdate.map (fun l => ((l.fst, inst), l.snd))
+  let set := results.foldl HashSet.union ∅
+  {r with
+    acc := set
+    cache := r.cache.union cacheUpdate
+
+  }
+
+def ReverseAccumulator.execInst (r : ReverseAccumulator Int) (a : Assembly) : ReverseAccumulator Int :=
+  match a with
+  | .AccAdd x => r.andThen (fun acc => {acc - x}) (.AccAdd x)
+    -- If (c x)(acc) = x - acc
+    -- Then its inverse (d x)(acc) = -(acc - x)
+  | .AccConvult x => r.andThen (fun acc => {-(acc - x)}) (.AccConvult x)
+
+  -- For ifs, need to look ahead (back) to see if current value was
+  -- actually reachable from the if condition. Can branch into multiple values
+  -- - If lookback value matches condition:
+  --   - Then current value was reachable from lookback value
+  --   - Otherwise, lookback value couldn't reach current value
+  -- - If current value doesn't match condition
+  --   - Then current value was reachable from current value
+  --   - Otherwise, current value couldn't reach current value
+  -- So each if can branch into 0, 1, or 2 values
+  | .IfLessThan x a => r.andThen (fun acc => Id.run do
+      let lookback := {r with acc := {acc}}.execInst a |>.acc.toList[0]!
+      let mut reachable := HashSet.emptyWithCapacity
+      if lookback < x then
+        reachable := reachable.insert lookback
+      if !(acc < x) then
+        reachable := reachable.insert acc
+      reachable) (.IfLessThan x a)
+  | .IfGreaterThan x a => r.andThen (fun acc => Id.run do
+      let lookback := {r with acc := {acc}}.execInst a |>.acc.toList[0]!
+      let mut reachable := HashSet.emptyWithCapacity
+      if lookback > x then
+        reachable := reachable.insert lookback
+      if !(acc > x) then
+        reachable := reachable.insert acc
+      reachable) (.IfGreaterThan x a)
+
+#eval Id.run do
+  let accum := ReverseAccumulator.new 2026
+  let ans := testAssembly.reverse.foldl (fun acc assem => acc.execInst assem) accum
+  ans.acc.toList.mergeSort
+
+def day11p2 (filename : String) : IO Int := do
+  let data ← readTrimmedLinesIntoString filename
+  let reverseAssems := data.toAssembly.reverse
+  let acc := ReverseAccumulator.new 2026
+  let acc := reverseAssems.foldl (fun acc assem => acc.execInst assem) acc
+  pure (acc.acc.size)
+
+-- #eval day11p2 "input/day11.txt"

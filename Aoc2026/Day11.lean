@@ -118,6 +118,8 @@ def ReverseAccumulator.execInst (r : ReverseAccumulator Int) (a : Assembly) : Re
   | .AccAdd x => r.andThen (fun acc => {acc - x}) (.AccAdd x)
     -- If (c x)(acc) = x - acc
     -- Then its inverse (d x)(acc) = -(acc - x)
+    -- ((c x) is also its own inverse, but I didn't realize that at first)
+    -- ((c x) is effectively a reflection across x)
   | .AccConvult x => r.andThen (fun acc => {-(acc - x)}) (.AccConvult x)
 
   -- For ifs, need to look ahead (back) to see if current value was
@@ -153,9 +155,60 @@ def ReverseAccumulator.execInst (r : ReverseAccumulator Int) (a : Assembly) : Re
 
 def day11p2 (filename : String) : IO Int := do
   let data ← readTrimmedLinesIntoString filename
-  let reverseAssems := data.toAssembly.reverse
+  let reverseAssems := data.toAssembly.reverse |>.take 4
   let acc := ReverseAccumulator.new 2026
   let acc := reverseAssems.foldl (fun acc assem => acc.execInst assem) acc
   pure (acc.acc.size)
 
--- #eval day11p2 "input/day11.txt"
+#eval day11p2 "input/day11.txt"
+
+
+-- Reverse accumulator works for small input, but takes too long on test input
+
+-- Is there a way to compute number of solutions without computing every solution?
+-- Add and convult never change number of solutions: only if statements do
+-- But something like
+--  acc = acc + 7
+--  acc = acc + 4 if acc < 10
+-- Could be rewritten as
+--  acc = acc + 4 if acc < 3
+--  acc = acc + 7
+
+-- There should be a way to rewrite and reorder statements so that all of the
+-- if statements float to the top of the program
+
+-- If we rewrite the entire program as
+-- A1 if x1
+-- A2 if x2
+-- ...
+-- An if xn
+-- B1
+-- B2
+-- ..
+-- Bm
+
+-- Then we compute the Bs in reverse to a single value
+
+-- This should at least minimize the number of computations, since all of the branching
+-- happens at the end. But there are still potentially 2^86 different solutions.
+
+-- Can we reduce the number of ifs?
+
+-- If we have this
+--  acc = acc + 3 if acc > 7
+--  acc = acc + 5 if acc > 5
+
+-- If acc >7, then (acc + 5) > 5, so this could be
+--   acc = acc + 8 if acc > 7 else acc + 5
+
+-- Maybe adding 'else' to the logic simplifies things
+--   acc = acc + 5 if acc < 7
+-- is the same as
+--   acc = acc + 5 if acc < 7 else acc
+
+-- For ifs with the same inequality:
+--   acc = acc + a1 if acc < x1
+--   acc = acc + a2 if acc < x2
+
+-- When (x1+a1) < x2, this reduces to
+--  acc = acc + (a1+a2) if acc < x1 else
